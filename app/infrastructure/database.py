@@ -8,18 +8,24 @@ class Database:
 
     @classmethod
     async def connect_db(cls):
-        # Get MongoDB URI from environment variable
-        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+        mongo_uri = os.getenv("MONGO_URI")
+        if not mongo_uri:
+            raise ValueError("MONGO_URI environment variable not set")
 
         cls.client = AsyncIOMotorClient(
             mongo_uri,
-            tls=False,  # ✅ отключаем SSL/TLS
-            ssl=False,
-            serverSelectionTimeoutMS=5000
+            serverSelectionTimeoutMS=60000,  # 60 seconds
+            connectTimeoutMS=60000,
+            socketTimeoutMS=60000,
         )
+
         # Test connection
-        await cls.client.admin.command('ping')
-        print("✅ Connected to MongoDB successfully")
+        try:
+            await cls.client.admin.command('ping')
+            print("✅ Connected to MongoDB successfully")
+        except Exception as e:
+            print(f"❌ MongoDB connection failed: {e}")
+            raise
 
     @classmethod
     async def close_db(cls):
