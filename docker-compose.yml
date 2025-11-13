@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  # MongoDB Replica Set
+  mongo1:
+    image: mongo:7.0
+    container_name: mongo1
+    command: mongod --replSet rs0 --port 27017
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo1_data:/data/db
+    networks:
+      - cinema_network
+
+  mongo2:
+    image: mongo:7.0
+    container_name: mongo2
+    command: mongod --replSet rs0 --port 27018
+    ports:
+      - "27018:27018"
+    volumes:
+      - mongo2_data:/data/db
+    networks:
+      - cinema_network
+
+  mongo3:
+    image: mongo:7.0
+    container_name: mongo3
+    command: mongod --replSet rs0 --port 27019
+    ports:
+      - "27019:27019"
+    volumes:
+      - mongo3_data:/data/db
+    networks:
+      - cinema_network
+
+  # Initialize MongoDB Replica Set
+  mongo-init:
+    image: mongo:7.0
+    container_name: mongo-init
+    depends_on:
+      - mongo1
+      - mongo2
+      - mongo3
+    networks:
+      - cinema_network
+    command: >
+      mongosh --host mongo1:27017 --eval '
+      rs.initiate({
+        _id: "rs0",
+        members: [
+          { _id: 0, host: "mongo1:27017" },
+          { _id: 1, host: "mongo2:27018" },
+          { _id: 2, host: "mongo3:27019" }
+        ]
+      })'
+    restart: "no"
+
+  # FastAPI instances
+  cinema-api-1:
+    build: .
+    container_name: cinema-api-1
+    depends_on:
+      - mongo-init
+    networks:
+      - cinema_network
+    environment:
+      - MONGODB_URL=mongodb://mongo1:27017,mongo2:27018,mongo3:27019/?replicaSet=rs0
+
+  cinema-api-2:
+    build: .
+    container_name: cinema-api-2
+    depends_on:
+      - mongo-init
+    networks:
+      - cinema_network
+    environment:
+      - MONGODB_URL=mongodb://mongo1:27017,mongo2:27018,mongo3:27019/?replicaSet=rs0
+
+  # Nginx Load Balancer
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-lb
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - cinema-api-1
+      - cinema-api-2
+    networks:
+      - cinema_network
+
+volumes:
+  mongo1_data:
+  mongo2_data:
+  mongo3_data:
+
+networks:
+  cinema_network:
+    driver: bridge
